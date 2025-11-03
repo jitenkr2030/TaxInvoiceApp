@@ -1,0 +1,666 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  businesses     Business[]
+  invoices       Invoice[]
+  customers      Customer[]
+  products       Product[]
+  scannedInvoices ScannedInvoice[]
+  subscriptions  Subscription[]
+  payments       Payment[]
+  usage          Usage[]
+  transactions   Transaction[]
+  gstReturns     GstReturn[]
+  gstCalculations GstCalculation[]
+  gstReturnPayments GstReturnPayment[]
+  gstFilingLogs  GstFilingLog[]
+  gstCompliance  GstCompliance[]
+  ewayBills      EWayBill[]
+  gstValidations GstValidation[]
+}
+
+model Business {
+  id          String   @id @default(cuid())
+  name        String
+  gstin       String   @unique
+  address     String
+  state       String
+  phone       String?
+  email       String?
+  logo        String?
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+  products Product[]
+  gstReturns GstReturn[]
+  gstCalculations GstCalculation[]
+  gstCompliance GstCompliance[]
+  ewayBills EWayBill[]
+  gstValidations GstValidation[]
+  gstReturnPayments GstReturnPayment[]
+  
+  @@map("businesses")
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  name        String
+  email       String?
+  phone       String?
+  gstin       String?
+  address     String?
+  state       String?
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+  
+  @@map("customers")
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  hsnCode     String?
+  sacCode     String?
+  unit        String   @default("PCS")
+  price       Float
+  cgstRate    Float    @default(0)
+  sgstRate    Float    @default(0)
+  igstRate    Float    @default(0)
+  cessRate    Float    @default(0)
+  stock       Int      @default(0)
+  businessId  String
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items    InvoiceItem[]
+  
+  @@map("products")
+}
+
+model Invoice {
+  id               String           @id @default(cuid())
+  invoiceNumber    String           @unique
+  invoiceDate      DateTime
+  dueDate          DateTime?
+  poNumber         String?
+  status           InvoiceStatus    @default(DRAFT)
+  type             InvoiceType      @default(TAX_INVOICE)
+  placeOfSupply    String
+  reverseCharge    Boolean          @default(false)
+  subTotal         Float
+  cgstAmount       Float            @default(0)
+  sgstAmount       Float            @default(0)
+  igstAmount       Float            @default(0)
+  cessAmount       Float            @default(0)
+  totalAmount      Float
+  roundOff         Float            @default(0)
+  finalAmount      Float
+  notes            String?
+  terms            String?
+  businessId       String
+  customerId       String?
+  userId           String
+  subscriptionId   String?         // Link to subscription for billing
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  
+  // Relations
+  business     Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer     Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription?  @relation(fields: [subscriptionId], references: [id])
+  items        InvoiceItem[]
+  payments     Payment[]
+  transactions Transaction[]
+  ewayBills    EWayBill[]
+  
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  description String
+  quantity    Float
+  unitPrice   Float
+  discount    Float    @default(0)
+  cgstRate    Float    @default(0)
+  sgstRate    Float    @default(0)
+  igstRate    Float    @default(0)
+  cessRate    Float    @default(0)
+  amount      Float
+  invoiceId   String
+  productId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  
+  @@map("invoice_items")
+}
+
+// Remove old Payment model - using new one below
+
+model ScannedInvoice {
+  id          String   @id @default(cuid())
+  fileName    String
+  fileUrl     String
+  extractedData Json?
+  status      ScanStatus @default(PENDING)
+  confidence  Float?
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("scanned_invoices")
+}
+
+// Payment and Billing Models
+model Subscription {
+  id              String   @id @default(cuid())
+  userId          String
+  planId          String
+  status          SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime
+  currentPeriodEnd DateTime
+  cancelAtPeriodEnd Boolean  @default(false)
+  stripeSubscriptionId String?
+  stripeCustomerId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      Plan      @relation(fields: [planId], references: [id])
+  invoices  Invoice[]
+  payments  Payment[]
+  
+  @@map("subscriptions")
+}
+
+model Plan {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  price         Float
+  currency      String   @default("INR")
+  interval      Interval @default(MONTHLY)
+  invoiceLimit  Int      // Max invoices per period
+  features      Json?    // Additional features
+  isActive      Boolean  @default(true)
+  stripePriceId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  subscriptions Subscription[]
+  
+  @@map("plans")
+}
+
+model Payment {
+  id              String   @id @default(cuid())
+  userId          String
+  subscriptionId  String?
+  invoiceId       String?  // For per-invoice payments
+  amount          Float
+  currency        String   @default("INR")
+  status          PaymentStatus @default(PENDING)
+  stripePaymentIntentId String?
+  stripeInvoiceId String?
+  description     String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+  invoice      Invoice?     @relation(fields: [invoiceId], references: [id])
+  
+  @@map("payments")
+}
+
+model Usage {
+  id          String   @id @default(cuid())
+  userId      String
+  period      String   // "2024-01" format
+  invoiceCount Int      @default(0)
+  scanCount   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, period])
+  @@map("usage")
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  userId          String
+  invoiceId       String
+  type            TransactionType
+  amount          Float
+  currency        String   @default("INR")
+  status          TransactionStatus @default(COMPLETED)
+  description     String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  
+  @@map("transactions")
+}
+
+// Enums for Payment System
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  UNPAID
+  TRIALING
+}
+
+enum Interval {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum TransactionType {
+  INVOICE_GENERATION
+  SUBSCRIPTION
+  ADD_ON
+  REFUND
+  CREDIT
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// GST Return Models
+model GstReturn {
+  id              String   @id @default(cuid())
+  userId          String
+  businessId       String
+  returnPeriod    String   // "2024-01" format
+  returnType      GstReturnType
+  gstr1Status     GstReturnStatus @default(NOT_FILED)
+  gstr3bStatus    GstReturnStatus @default(NOT_FILED)
+  gstr1Data       Json?
+  gstr3bData       Json?
+  filingDate      DateTime?
+  acknowledgementNumber String?
+  errorDetails    Json?
+  status          GstReturnStatus @default(DRAFT)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments GstReturnPayment[]
+  gstFilingLogs GstFilingLog[]
+  
+  @@unique([userId, businessId, returnPeriod, returnType])
+  @@map("gst_returns")
+}
+
+model GstReturnPayment {
+  id              String   @id @default(cuid())
+  gstReturnId     String
+  userId          String
+  businessId       String
+  amount          Float
+  currency        String   @default("INR")
+  status          GstPaymentStatus @default(PENDING)
+  challanNumber   String?
+  cpin            String?   // Common Portal Identification Number
+  paymentDate     DateTime?
+  bankName        String?
+  transactionRef  String?
+  taxType         GstTaxType
+  paymentMode     PaymentMode @default(ONLINE)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  gstReturn GstReturn @relation(fields: [gstReturnId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business  Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  
+  @@map("gst_return_payments")
+}
+
+model GstCalculation {
+  id              String   @id @default(cuid())
+  userId          String
+  businessId       String
+  returnPeriod    String
+  returnType      GstReturnType
+  
+  // Turnover Details
+  totalTurnover   Float
+  taxableTurnover Float
+  exemptTurnover   Float
+  nilRatedTurnover Float
+  nonGSTTurnover  Float
+  
+  // Output Tax Details
+  cgstOutput      Float    @default(0)
+  sgstOutput      Float    @default(0)
+  igstOutput      Float    @default(0)
+  cessOutput      Float    @default(0)
+  
+  // Input Tax Credit (ITC)
+  cgstInput       Float    @default(0)
+  sgstInput       Float    @default(0)
+  igstInput       Float    @default(0)
+  cessInput       Float    @default(0)
+  itcAvailable    Float    @default(0)
+  itcUtilized     Float    @default(0)
+  itcReversed     Float    @default(0)
+  
+  // Tax Payable
+  cgstPayable     Float    @default(0)
+  sgstPayable     Float    @default(0)
+  igstPayable     Float    @default(0)
+  cessPayable     Float    @default(0)
+  totalTaxPayable Float    @default(0)
+  
+  // Late Fees and Interest
+  lateFee         Float    @default(0)
+  interest        Float    @default(0)
+  penalty         Float    @default(0)
+  totalPayable    Float    @default(0)
+  
+  // Settlement
+  taxPaid         Float    @default(0)
+  balancePayable  Float    @default(0)
+  refundClaimed   Float    @default(0)
+  
+  calculationData Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, businessId, returnPeriod, returnType])
+  @@map("gst_calculations")
+}
+
+model GstFilingLog {
+  id              String   @id @default(cuid())
+  userId          String
+  gstReturnId     String
+  action          GstFilingAction
+  status          GstFilingStatus @default(PENDING)
+  request         Json?
+  response        Json?
+  error           String?
+  createdAt       DateTime @default(now())
+  
+  // Relations
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gstReturn GstReturn @relation(fields: [gstReturnId], references: [id], onDelete: Cascade)
+  
+  @@map("gst_filing_logs")
+}
+
+// GST Enums
+enum GstReturnType {
+  GSTR1
+  GSTR3B
+  GSTR9
+  GSTR9C
+}
+
+enum GstReturnStatus {
+  DRAFT
+  READY_TO_FILE
+  FILED
+  PROCESSED
+  REJECTED
+  NOT_FILED
+  ERROR
+}
+
+enum GstFilingAction {
+  PREPARE_RETURN
+  VALIDATE_RETURN
+  FILE_RETURN
+  GET_STATUS
+  DOWNLOAD_ACKNOWLEDGEMENT
+}
+
+enum GstFilingStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+// Additional GST Models for comprehensive return filing
+model GstCompliance {
+  id              String   @id @default(cuid())
+  userId          String
+  businessId       String
+  gstin           String
+  returnType      GstReturnType
+  filingPeriod    String
+  status          ComplianceStatus @default(COMPLIANT)
+  lastFiled       DateTime?
+  nextDue         DateTime
+  daysRemaining   Int
+  outstandingTax  Float    @default(0)
+  interestDue     Float    @default(0)
+  penaltyDue      Float    @default(0)
+  totalDue        Float    @default(0)
+  jsonData        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, businessId, gstin, returnType, filingPeriod])
+  @@map("gst_compliance")
+}
+
+model EWayBill {
+  id              String   @id @default(cuid())
+  userId          String
+  businessId       String
+  invoiceId       String
+  ewayBillNumber  String?
+  validUntil      DateTime?
+  status          EWayBillStatus @default(ACTIVE)
+  distance        Float?
+  vehicleNumber   String?
+  transporterId   String?
+  transporterName String?
+  fromState       String?
+  toState         String?
+  generatedDate   DateTime?
+  jsonData        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoice  Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  
+  @@map("eway_bills")
+}
+
+model GstValidation {
+  id              String   @id @default(cuid())
+  userId          String
+  businessId       String
+  gstin           String?
+  validationType  ValidationType
+  status          ValidationStatus @default(PENDING)
+  result          Json?
+  errors          Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  
+  @@map("gst_validations")
+}
+
+// Additional Enums
+enum ComplianceStatus {
+  COMPLIANT
+  OVERDUE
+  NON_COMPLIANT
+  PENDING_FILING
+  UNDER_SCRUTINY
+}
+
+enum EWayBillStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PART_B_UPDATED
+  GENERATED
+}
+
+enum ValidationType {
+  GSTIN_VALIDATION
+  INVOICE_VALIDATION
+  RETURN_VALIDATION
+  PAYMENT_VALIDATION
+}
+
+enum ValidationStatus {
+  PENDING
+  VALID
+  INVALID
+  ERROR
+}
+
+// GST Payment and Tax Enums
+enum GstTaxType {
+  CGST
+  SGST
+  IGST
+  CESS
+  PENALTY
+  INTEREST
+  LATE_FEE
+}
+
+enum GstPaymentStatus {
+  PENDING
+  INITIATED
+  PAID
+  FAILED
+  VERIFIED
+}
+
+enum PaymentMode {
+  CASH
+  CHEQUE
+  ONLINE
+  NEFT
+  RTGS
+  UPI
+}
+
+// Invoice and Business Enums
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  PARTIALLY_PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum InvoiceType {
+  TAX_INVOICE
+  BILL_OF_SUPPLY
+  EXPORT_INVOICE
+  DEBIT_NOTE
+  CREDIT_NOTE
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CHEQUE
+  UPI
+  CARD
+  ONLINE
+}
+
+enum ScanStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
